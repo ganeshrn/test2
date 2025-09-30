@@ -1,0 +1,146 @@
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: mycustomeedefination1
+  title: mycustomeedefination1
+  description: Saved Ansible Execution Environment Definition template
+  annotations:
+    ansible.io/template-type: execution-environment
+    ansible.io/saved-template: 'true'
+    ansible.io/original-preset: basic-automation
+  tags:
+    - ansible
+    - execution-environment
+    - saved-template
+    - reusable
+spec:
+  owner: group:ansible-team
+  type: tool
+
+  parameters:
+    - title: Execution Environment Configuration
+      description: Pre-configured template based on "mycustomeedefination1"
+      properties:
+        buildTag:
+          title: Image Tag
+          type: string
+          description: Tag for the built execution environment image
+          default: 'my-execution-environment:latest'
+
+    - title: Repository Configuration
+      description: Configure where to store your execution environment
+      properties:
+        createRepository:
+          title: Create GitHub Repository
+          type: boolean
+          description: Create a GitHub repository for this execution environment
+          default: false
+        repoUrl:
+          title: Repository Location
+          type: string
+          ui:field: RepoUrlPicker
+          ui:options:
+            allowedHosts:
+              - github.com
+              - gitlab.com
+        description:
+          title: Repository Description
+          type: string
+          default: 'Ansible Execution Environment Definition files'
+        visibility:
+          title: Repository Visibility
+          type: string
+          default: public
+          enum:
+            - public
+            - private
+      dependencies:
+        createRepository:
+          oneOf:
+            - properties:
+                createRepository:
+                  const: true
+                repoUrl:
+                  title: Repository Location
+                  type: string
+                  ui:field: RepoUrlPicker
+                description:
+                  title: Repository Description
+                  type: string
+                visibility:
+                  title: Repository Visibility
+                  type: string
+                  enum: [public, private]
+              required: ['repoUrl']
+            - properties:
+                createRepository:
+                  const: false
+
+  steps:
+    - id: create-ee-definition
+      name: Create Execution Environment Definition
+      action: ansible:ee:create-definition
+      input:
+        values:
+          baseImage: 'registry.access.redhat.com/ubi9/python-311:latest'
+          collections: [{"name":"ansible.netcommon"}]
+          popularCollections: []
+          requirements: ["ncclient"]
+          requirementsBulk: ''
+          packages: ["libssh"]
+          popularPackages: []
+          additionalBuildSteps: []
+          buildTag: ${{ parameters.buildTag }}
+          buildArgs: []
+
+    - id: publish-repository
+      name: Publish to GitHub Repository
+      if: ${{ parameters.createRepository }}
+      action: publish:github
+      input:
+        allowedHosts: 
+          - github.com
+          - gitlab.com
+        description: ${{ parameters.description }}
+        repoUrl: ${{ parameters.repoUrl }}
+        defaultBranch: 'main'
+        repoVisibility: ${{ parameters.visibility }}
+
+    - id: register-repository
+      name: Register Repository in Software Catalog
+      if: ${{ parameters.createRepository }}
+      action: catalog:register
+      input:
+        repoContentsUrl: ${{ steps['publish-repository'].output.repoContentsUrl }}
+        catalogInfoPath: '/catalog-info.yaml'
+
+  output:
+    links:
+      - title: 🔗 GitHub Repository
+        url: ${{ steps['publish-repository'].output.remoteUrl }}
+        icon: github
+        if: ${{ parameters.createRepository }}
+      - title: 📋 View in Catalog
+        url: /catalog/default/component/${{ parameters.repoUrl | parseRepoUrl | pick('repo') }}
+        icon: catalog
+        if: ${{ parameters.createRepository }}
+    text:
+      - title: 🎉 Execution Environment Definition Created Successfully!
+        content: |
+          Your Ansible Execution Environment Definition has been generated using the "mycustomeedefination1" template.
+          
+          **Build Tag:** `${{ parameters.buildTag }}`
+      
+      - title: 📋 execution-environment.yml
+        content: |
+          **Complete EE definition with inline dependencies:**
+          ```yaml
+          ${{ steps['create-ee-definition'].output.eeDefinitionContent }}
+          ```
+      
+      - title: 🚀 Build Your Execution Environment
+        content: |
+          **1. Save the execution-environment.yml file**
+          **2. Install ansible-builder:** `pip install ansible-builder`
+          **3. Build:** `${{ steps['create-ee-definition'].output.buildCommand }}`
+          **4. Use:** `ansible-navigator run playbook.yml --execution-environment-image ${{ parameters.buildTag }}`
